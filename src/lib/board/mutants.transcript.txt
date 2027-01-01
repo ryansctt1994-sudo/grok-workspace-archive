@@ -1,9 +1,9 @@
 # Open Board mutation transcript
-Ran: 2027-01-01T20:50:19.313Z
+Ran: 2027-01-01T21:08:28.011Z
 Node: v22.24.0
-Live engine.ts was not modified. Each row is a copied source with one change.
+Live sources were not modified. Each row is a copied source with one change.
 
-CLEAN  exit=0  PASS
+CLEAN  exit=0,0  PASS
 
 M1  separation removal  exit=1  KILLED
 named test present in failure: yes
@@ -29,7 +29,7 @@ M6  dropped votes still count  exit=1  KILLED
 named test present in failure: yes
 reading: counting a dropped vote lets one remaining verifier settle the task alone.
 
-GUARD SWEEP  66 refusal guards, one deleted per run
+GUARD SWEEP  66 engine and 11 witness refusals, one deleted per run
 KILLED    engine.ts:269  if (!wellFormed(entry)) return broken(seq, "malformed entry");
 KILLED    engine.ts:270  if (entry.seq !== seq) return broken(seq, "sequence gap");
 KILLED    engine.ts:271  if (entry.prev !== prev) return broken(seq, "prev link broken");
@@ -96,5 +96,16 @@ KILLED    engine.ts:691  if (!secret) return { ...fail("no local prototype key f
 KILLED    engine.ts:693  if (seat && seat.publicKey !== publicKeyOf(secret)) { return { ...fail("local key does not match this seat"), actorId, secret: null }; }
 KILLED    engine.ts:707  if (!state.chain.ok) return { ok: false, reason: brokenReason(state.chain.at) };
 KILLED    engine.ts:714  if (!state.chain.ok) { return { ok: false, reason: brokenReason(state.chain.at), log, state, storeSecret: null }; }
+KILLED    witness.ts:66  if (typeof value !== "object" || value === null) return null;
+KILLED    witness.ts:69  if (v !== CHECKPOINT_VERSION || !texts) return null;
+KILLED    witness.ts:70  if (!Number.isSafeInteger(size) || (size as number) < 1) return null;
+KILLED    witness.ts:83  if (checkpoint.witness !== trust.witnessKey) { return fail("untrusted", "the checkpoint is from a different witness key"); }
+KILLED    witness.ts:86  if (!verifyText(checkpointText(checkpoint), checkpoint.sig, trust.witnessKey)) { return fail("bad-signature", "the witness signature does not verify"); }
+KILLED    witness.ts:90  if (!chain.ok) return fail("broken", `the log is broken at seq ${chain.at}: ${chain.reason}`);
+KILLED    witness.ts:91  if (log[0]?.hash !== checkpoint.log) { return fail("other-log", "this is not the log the witness signed"); }
+KILLED    witness.ts:94  if (log.length < checkpoint.size) { const missing = entries(checkpoint.size - log.length); return fail( "cut", `${missing} missing from the end: the witness saw ${checkpoint.size}, this log has ${log.length}`, ); }
+KILLED    witness.ts:101  if (log[checkpoint.size - 1]?.hash !== checkpoint.head) { return fail( "rewritten", `the first ${entries(checkpoint.size)} are not the ones the witness signed`, ); }
+KILLED    witness.ts:125  if (!chain.ok) { return { ok: false, reason: `the log is broken at seq ${chain.at}: ${chain.reason}` }; }
+KILLED    witness.ts:131  if (!check.ok) return { ok: false, reason: check.reason };
 
-RESULT: PASSED — named 6/6 killed, guards 66/66 killed, clean copy passes
+RESULT: PASSED — named 6/6 killed, guards 77/77 killed, clean copy passes

@@ -3,8 +3,8 @@
  * time, and requires the suite to fail. Does not edit the live engine.
  *
  * Part 1 is the named mutants: each must be killed by its own named test.
- * Part 2 is the guard sweep: every early refusal in the engine is deleted
- * on its own, so a rule no test protects shows up as a survivor.
+ * Part 2 is the guard sweep: every early refusal in the engine and the
+ * witness is deleted on its own, so a rule no test protects shows up as a survivor.
  *
  *   node src/lib/board/mutants.mjs
  */
@@ -16,10 +16,20 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const cleanEngine = readFileSync(join(here, "engine.ts"), "utf8");
-const files = ["sha256.ts", "sign.ts", "demo.ts", "engine.test.ts"];
+const cleanWitness = readFileSync(join(here, "witness.ts"), "utf8");
+const files = [
+  "sha256.ts",
+  "sign.ts",
+  "demo.ts",
+  "engine.ts",
+  "witness.ts",
+  "engine.test.ts",
+  "witness.test.ts",
+];
 const nodeModules = join(here, "../../../node_modules");
 
 /** @typedef {{ id: string, name: string, test: string, needle: string, replacement: string, count: number, reading: string }} Mutant */
+/** @typedef {{ file: "engine" | "witness", source: string }} Change one file as it should be for the run */
 /** @typedef {{ status: number | null, output: string }} SuiteRun */
 
 /** @type {Mutant[]} */
@@ -101,10 +111,13 @@ function applyMutant(source, mutant) {
   return source.split(mutant.needle).join(mutant.replacement);
 }
 
-/** Every early refusal in the engine, each as a source with only that one deleted. */
-function guardSweep() {
-  const rows = cleanEngine.split("\n");
-  const refusal = /return\s+(?:fail\(|broken\(|\{\s*(?:ok: false|\.\.\.fail\())/;
+/**
+ * Every early refusal in one file, each as a source with only that one deleted.
+ * @param {"engine" | "witness"} file @param {string} clean
+ */
+function guardSweep(file, clean) {
+  const rows = clean.split("\n");
+  const refusal = /return\s+(?:null;|fail\(|broken\(|\{\s*(?:ok: false|\.\.\.fail\())/;
   const found = [];
   for (let first = 0; first < rows.length; first++) {
     const row = rows[first] ?? "";
@@ -118,7 +131,9 @@ function guardSweep() {
     }
     const text = rows.slice(first, last + 1).join("\n");
     if (!refusal.test(text) || text.split(/\bif \(/).length !== 2) continue;
+    if (file === "engine" && /return null;/.test(text)) continue;
     found.push({
+      file,
       line: first + 1,
       text: text.replace(/\s+/g, " ").trim(),
       source: [...rows.slice(0, first), ...rows.slice(last + 1)].join("\n"),
@@ -127,17 +142,17 @@ function guardSweep() {
   return found;
 }
 
-/** @param {string} source @returns {Promise<SuiteRun>} */
-function runSuite(source) {
+/** @param {Change} change @returns {Promise<SuiteRun>} */
+function runSuite({ file, source }) {
   const dir = mkdtempSync(join(tmpdir(), "open-board-mutant-"));
   for (const name of files) writeFileSync(join(dir, name), readFileSync(join(here, name)));
   writeFileSync(join(dir, "package.json"), '{"type":"module"}');
   symlinkSync(nodeModules, join(dir, "node_modules"), "junction");
-  writeFileSync(join(dir, "engine.ts"), source);
+  writeFileSync(join(dir, `${file}.ts`), source);
   return new Promise((resolve, reject) => {
     const child = spawn(
       process.execPath,
-      ["--experimental-strip-types", "--test", "--test-reporter=tap", "engine.test.ts"],
+      ["--experimental-strip-types", "--test", "--test-reporter=tap", `${file}.test.ts`],
       { cwd: dir },
     );
     let output = "";
@@ -148,15 +163,15 @@ function runSuite(source) {
   }).finally(() => rmSync(dir, { recursive: true, force: true }));
 }
 
-/** @param {string[]} sources @returns {Promise<SuiteRun[]>} */
-async function runAll(sources) {
+/** @param {Change[]} changes @returns {Promise<SuiteRun[]>} */
+async function runAll(changes) {
   /** @type {SuiteRun[]} */
-  const results = new Array(sources.length);
+  const results = new Array(changes.length);
   let next = 0;
   const worker = async () => {
-    while (next < sources.length) {
+    while (next < changes.length) {
       const index = next++;
-      results[index] = await runSuite(sources[index] ?? "");
+      results[index] = await runSuite(/** @type {Change} */ (changes[index]));
     }
   };
   await Promise.all(Array.from({ length: Math.min(4, availableParallelism()) }, worker));
@@ -166,28 +181,42 @@ async function runAll(sources) {
 /** @param {SuiteRun} run */
 const killed = (run) => run.status !== 0 && run.output.includes("not ok");
 
-const guards = guardSweep();
-if (guards.length === 0) throw new Error("guard sweep matched nothing");
-const [clean, ...runs] = await runAll([
-  cleanEngine,
-  ...mutants.map((mutant) => applyMutant(cleanEngine, mutant)),
-  ...guards.map((guard) => guard.source),
+const engineGuards = guardSweep("engine", cleanEngine);
+const witnessGuards = guardSweep("witness", cleanWitness);
+if (engineGuards.length === 0 || witnessGuards.length === 0) {
+  throw new Error("guard sweep matched nothing");
+}
+const guards = [...engineGuards, ...witnessGuards];
+const [clean, cleanSecond, ...runs] = await runAll([
+  { file: "engine", source: cleanEngine },
+  { file: "witness", source: cleanWitness },
+  ...mutants.map((mutant) => ({
+    file: /** @type {const} */ ("engine"),
+    source: applyMutant(cleanEngine, mutant),
+  })),
+  ...guards,
 ]);
 
 const lines = [
   "# Open Board mutation transcript",
   `Ran: ${new Date().toISOString()}`,
   `Node: ${process.version}`,
-  "Live engine.ts was not modified. Each row is a copied source with one change.",
+  "Live sources were not modified. Each row is a copied source with one change.",
   "",
 ];
 let failed = false;
 
-const cleanPass = clean?.status === 0 && clean.output.includes("# fail 0");
-lines.push(`CLEAN  exit=${clean?.status}  ${cleanPass ? "PASS" : "FAIL — harness broken"}`);
+const cleanPass = [clean, cleanSecond].every(
+  (run) => run?.status === 0 && run.output.includes("# fail 0"),
+);
+lines.push(
+  `CLEAN  exit=${clean?.status},${cleanSecond?.status}  ${cleanPass ? "PASS" : "FAIL — harness broken"}`,
+);
 if (!cleanPass) {
   failed = true;
-  lines.push((clean?.output ?? "").trim().split("\n").slice(-12).join("\n"));
+  for (const run of [clean, cleanSecond]) {
+    lines.push((run?.output ?? "").trim().split("\n").slice(-12).join("\n"));
+  }
 }
 
 let namedKills = 0;
@@ -208,12 +237,14 @@ mutants.forEach((mutant, index) => {
 });
 
 lines.push("");
-lines.push(`GUARD SWEEP  ${guards.length} refusal guards, one deleted per run`);
+lines.push(
+  `GUARD SWEEP  ${engineGuards.length} engine and ${witnessGuards.length} witness refusals, one deleted per run`,
+);
 let survivors = 0;
 guards.forEach((guard, index) => {
   const dead = killed(/** @type {SuiteRun} */ (runs[mutants.length + index]));
   if (!dead) survivors += 1;
-  lines.push(`${dead ? "KILLED  " : "SURVIVED"}  engine.ts:${guard.line}  ${guard.text}`);
+  lines.push(`${dead ? "KILLED  " : "SURVIVED"}  ${guard.file}.ts:${guard.line}  ${guard.text}`);
 });
 if (survivors > 0) failed = true;
 

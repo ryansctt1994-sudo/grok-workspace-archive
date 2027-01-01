@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { HOUSE_PUBLIC_KEY, STAGES, TRANSCRIPT, type Stage } from "@/lib/board/demo";
+import { useEffect, useMemo, useState } from "react";
+import { DRILL_WITNESS_KEY, HOUSE_PUBLIC_KEY, STAGES, TRANSCRIPT, type Stage } from "@/lib/board/demo";
 import {
   apply,
   confirmSeat,
@@ -21,6 +21,13 @@ import {
   type Vault,
 } from "@/lib/board/engine";
 import { sha256 } from "@/lib/board/sha256";
+import { publicKeyOf } from "@/lib/board/sign";
+import {
+  checkAgainstWitness,
+  parseCheckpoint,
+  signCheckpoint,
+  type WitnessCheck,
+} from "@/lib/board/witness";
 
 const KINDS: { name: string; line: string }[] = [
   { name: "Mathematical explorer", line: "A structural identity, with a proof." },
@@ -53,6 +60,7 @@ function recognitionOf(status: string | undefined): string {
 }
 // v3: entries are signed, so an older saved log would read as a broken chain.
 const STORAGE_KEY = "openboard.v3";
+const WITNESS_STORAGE_KEY = "openboard.witness.v1";
 const inputClass = "w-full border border-line bg-bg px-3 py-3 text-sm text-fg outline-none placeholder:text-muted";
 const btn =
   "inline-flex min-h-11 items-center justify-center border border-line bg-raised px-4 text-sm text-fg disabled:opacity-40";
@@ -60,6 +68,30 @@ const btnBrass =
   "inline-flex min-h-11 items-center justify-center bg-brass px-4 text-sm font-medium text-brass-ink disabled:opacity-40";
 
 type Last = { ok: boolean; reason: string };
+type WitnessInput = { key: string; checkpoint: string };
+type WitnessView =
+  | { kind: "none" }
+  | { kind: "incomplete"; text: string }
+  | { kind: "checked"; result: WitnessCheck };
+
+function readWitness(log: LogEntry[], input: WitnessInput): WitnessView {
+  const key = input.key.trim();
+  const text = input.checkpoint.trim();
+  if (!text) return { kind: "none" };
+  const checkpoint = parseCheckpoint(text);
+  if (!checkpoint) return { kind: "incomplete", text: "That is not a witness checkpoint." };
+  if (!key) return { kind: "incomplete", text: "Add the witness’s public key to check this." };
+  return {
+    kind: "checked",
+    result: checkAgainstWitness(log, checkpoint, { witnessKey: key, houseKey: HOUSE_PUBLIC_KEY }),
+  };
+}
+
+/** The witness signed something this log does not contain. */
+function contradicts(view: WitnessView): boolean {
+  if (view.kind !== "checked" || view.result.ok) return false;
+  return ["cut", "rewritten", "other-log"].includes(view.result.problem);
+}
 
 function who(state: BoardState, id: string | null): string {
   if (!id) return "—";
@@ -120,8 +152,18 @@ function OpenBoard() {
   const [ready, setReady] = useState(false);
   const [openSeq, setOpenSeq] = useState<number | null>(null);
   const [reveal, setReveal] = useState(false);
+  const [witness, setWitness] = useState<WitnessInput>({ key: "", checkpoint: "" });
+  const [cutNote, setCutNote] = useState<string | null>(null);
 
   useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(WITNESS_STORAGE_KEY) ?? "null") as Partial<WitnessInput> | null;
+      if (typeof saved?.key === "string" && typeof saved.checkpoint === "string") {
+        setWitness({ key: saved.key, checkpoint: saved.checkpoint });
+      }
+    } catch {
+      /* no usable saved witness */
+    }
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
@@ -151,9 +193,15 @@ function OpenBoard() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ stageId, log, vault, seatId, baseLen }));
   }, [ready, stageId, log, vault, seatId, baseLen]);
 
+  useEffect(() => {
+    if (ready) localStorage.setItem(WITNESS_STORAGE_KEY, JSON.stringify(witness));
+  }, [ready, witness]);
+
   const stage = STAGES.find((item) => item.id === stageId) ?? opening;
   const state = fold(log);
   const chain = verifyChain(log, HOUSE_PUBLIC_KEY);
+  const witnessed = useMemo(() => readWitness(log, witness), [log, witness]);
+  const disputed = contradicts(witnessed);
   const task = state.tasks.find((item) => item.id === preferred) ?? state.tasks[state.tasks.length - 1] ?? null;
   const seat = state.principals.find((item) => item.id === seatId) ?? null;
   const leaks = secretLeak(log, Object.values(vault));
@@ -169,12 +217,20 @@ function OpenBoard() {
     setLast(null);
     setTried(false);
     setTamperNote(null);
+    setCutNote(null);
     setCopyNote(null);
+    // A case is a different log, so a checkpoint of the last one no longer applies.
+    setWitness((current) => ({ ...current, checkpoint: "" }));
     setOpenSeq(null);
     setReveal(false);
   }
 
   function commit(cmd: Command): ApplyResult {
+    if (disputed) {
+      const reason = "this log does not match its witness — nothing can be added to it";
+      setLast({ ok: false, reason });
+      return { ok: false, reason, log, state, storeSecret: null };
+    }
     const result = apply(log, cmd, vault);
     setLog(result.log);
     if (result.storeSecret) {
@@ -198,6 +254,25 @@ function OpenBoard() {
     );
   }
 
+  function drillCut() {
+    if (!chain.ok) {
+      setCutNote(`Live log already broken at seq ${chain.at}.`);
+      return;
+    }
+    const copy = log.slice(0, -1);
+    const alone = verifyChain(copy, HOUSE_PUBLIC_KEY);
+    const checked = checkAgainstWitness(
+      copy,
+      signCheckpoint(log, DRILL_WITNESS_KEY, new Date().toISOString()),
+      { witnessKey: publicKeyOf(DRILL_WITNESS_KEY), houseKey: HOUSE_PUBLIC_KEY },
+    );
+    setCutNote(
+      `${alone.ok ? "On its own, the copy still reads as intact." : `The copy broke: ${alone.reason}.`} ${
+        checked.ok ? "The witness saw nothing wrong. The drill failed." : `With a witness: ${checked.reason}.`
+      } Live log untouched. This drill signs with a demo key from this page; a real witness keeps its own.`,
+    );
+  }
+
   const { pass, fail } = task ? tally(task) : { pass: 0, fail: 0 };
   const recomputed = task ? sha256(task.pinnedInput) : "";
   const evidence =
@@ -214,9 +289,10 @@ function OpenBoard() {
             </div>
             <p
               data-testid="chain-status"
-              className={`text-sm tabular-nums ${chain.ok ? "text-brass" : "text-oxide"}`}
+              className={`text-sm tabular-nums ${chain.ok && !disputed ? "text-brass" : "text-oxide"}`}
             >
-              {chain.ok ? "CHAIN INTACT" : `CHAIN BREAK ${chain.at}`}
+              {!chain.ok ? `CHAIN BREAK ${chain.at}` : disputed ? "WITNESS DISAGREES" : "CHAIN INTACT"}
+              {witnessed.kind === "checked" && witnessed.result.ok ? ` · WITNESSED TO ${witnessed.result.size}` : ""}
               <span className="text-muted"> · seq {log.length} · not money</span>
             </p>
           </div>
@@ -226,6 +302,11 @@ function OpenBoard() {
               good log.
             </p>
           )}
+          {disputed && witnessed.kind === "checked" && !witnessed.result.ok ? (
+            <p data-testid="witness-dispute" className="text-sm text-oxide">
+              The witness disagrees: {witnessed.result.reason}. Nothing can be added to this log.
+            </p>
+          ) : null}
           <p className="max-w-3xl font-display text-lg italic leading-snug text-balance text-fg">
             Discover · Contribute · Demonstrate · Verify · Achieve.
           </p>
@@ -416,6 +497,14 @@ function OpenBoard() {
                   {tamperNote}
                 </p>
               ) : null}
+              <button type="button" className={stage.tamper ? btnBrass : btn} onClick={drillCut}>
+                Cut the last entry off a copy
+              </button>
+              {cutNote ? (
+                <p data-testid="cut-note" className="text-sm text-pretty text-muted">
+                  {cutNote}
+                </p>
+              ) : null}
               <button
                 type="button"
                 className={btn}
@@ -430,16 +519,74 @@ function OpenBoard() {
               </button>
               {copyNote ? <p className="text-sm text-muted">{copyNote}</p> : null}
             </div>
+            <WitnessPanel input={witness} view={witnessed} onChange={setWitness} />
           </aside>
         </div>
 
         <footer className="border-t border-line pt-4 text-sm text-pretty text-muted">
           Same-operator sandbox. Recognition is not money and cannot be redeemed. No custody, no witness quorum, no
           network, no leaderboard. Every act is signed with Ed25519 and replayed against the rules, but the demo keys ship with this page, so a signature here shows the mechanism, not who acted. Not a DID, not production. Switching a case
-          reloads that log in this browser. The weight on a challenge is illustrative.
+          reloads that log in this browser and clears its witness checkpoint. The weight on a challenge is illustrative.
         </footer>
       </div>
     </main>
+  );
+}
+
+function WitnessPanel({
+  input,
+  view,
+  onChange,
+}: {
+  input: WitnessInput;
+  view: WitnessView;
+  onChange: (next: WitnessInput) => void;
+}) {
+  const good = view.kind === "checked" && view.result.ok;
+  const bad = view.kind === "incomplete" || (view.kind === "checked" && !view.result.ok);
+  return (
+    <section className="mt-4 border border-line bg-surface p-3" aria-label="Outside witness">
+      <h2 className="text-xs tracking-wide text-muted">OUTSIDE WITNESS</h2>
+      <p
+        data-testid="witness-status"
+        aria-live="polite"
+        className={`mt-2 text-sm text-pretty ${good ? "text-brass" : bad ? "text-oxide" : "text-muted"}`}
+      >
+        {view.kind === "none"
+          ? "No checkpoint. Without one, entries cut off the end would not show."
+          : view.kind === "incomplete"
+            ? view.text
+            : view.result.ok
+              ? `All ${view.result.size} witnessed entries are here and unchanged. ${view.result.newer} newer, not witnessed yet.`
+              : `Refused: ${view.result.reason}.`}
+      </p>
+      <details className="mt-2">
+        <summary className="min-h-11 cursor-pointer text-sm">Check against a witness</summary>
+        <div className="mt-2 flex flex-col gap-3">
+          <label className="grid gap-1 text-xs text-muted">
+            Witness public key — get it from the witness, not from whoever gave you the log
+            <input
+              className={inputClass}
+              value={input.key}
+              spellCheck={false}
+              onChange={(event) => onChange({ ...input, key: event.target.value.trim() })}
+            />
+          </label>
+          <label className="grid gap-1 text-xs text-muted">
+            Checkpoint
+            <textarea
+              className={`${inputClass} min-h-24`}
+              value={input.checkpoint}
+              spellCheck={false}
+              onChange={(event) => onChange({ ...input, checkpoint: event.target.value })}
+            />
+          </label>
+          <button type="button" className={btn} onClick={() => onChange({ key: "", checkpoint: "" })}>
+            Clear witness
+          </button>
+        </div>
+      </details>
+    </section>
   );
 }
 

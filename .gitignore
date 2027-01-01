@@ -12,3 +12,7 @@ node_modules/
 .env.*
 *.pem
 *.key
+
+# a witness key and its history, if kept here with --dir
+.open-board-witness/
+witness-key.json

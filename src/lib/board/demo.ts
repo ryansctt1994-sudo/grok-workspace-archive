@@ -14,6 +14,8 @@ import { publicKeyOf } from "./sign.ts";
 const HOUSE_KEY = "proto-v0-house-key-not-for-production";
 /** The one house key this sandbox accepts a log from. */
 export const HOUSE_PUBLIC_KEY = publicKeyOf(HOUSE_KEY);
+/** Signs the cut drill only. It ships with the page, so it is not an outside witness. */
+export const DRILL_WITNESS_KEY = "proto-v0-drill-witness-key-not-for-production";
 
 export const SECRETS = {
   author: "proto-v0-author-key-not-for-production",
