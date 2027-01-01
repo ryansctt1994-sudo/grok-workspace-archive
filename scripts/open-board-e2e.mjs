@@ -1,13 +1,19 @@
 /**
  * Browser journeys against a running Open Board: every demo case, refresh, payer,
- * revocation, written fail reasons, and mobile width.
+ * revocation, written fail reasons, the outside witness, and mobile width.
  *
  *   node scripts/open-board-e2e.mjs <url> <screenshot-dir>
  *
  * Set CHROMIUM_PATH to use a browser other than the one Playwright installs.
  */
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 const [, , url, shots] = process.argv;
+const witnessScript = fileURLToPath(new URL("./witness.mjs", import.meta.url));
 const results = [];
 const ok = (n, c, d = "") => results.push(`${c ? "PASS" : "FAIL"}  ${n}${d ? "  — " + d : ""}`);
 (async () => {
@@ -182,6 +188,92 @@ const ok = (n, c, d = "") => results.push(`${c ? "PASS" : "FAIL"}  ${n}${d ? "  
         st.includes("FUNDED") &&
           (await page.getByTestId("task-status").innerText()).includes("CLAIMED"),
       );
+    }),
+    guard("witness", async () => {
+      const { ctx, page, errors } = await open();
+      await ctx.grantPermissions(["clipboard-read", "clipboard-write"]);
+      await page.getByRole("button", { name: "Cut the last entry off a copy" }).click();
+      const note = await page.getByTestId("cut-note").innerText();
+      ok(
+        "the cut drill needs the witness to notice",
+        note.includes("still reads as intact") && note.includes("1 entry missing"),
+      );
+
+      // The real thing: the page's copied log, signed by the command in its own folder.
+      const dir = mkdtempSync(join(tmpdir(), "open-board-e2e-"));
+      const witness = (...args) =>
+        spawnSync(
+          process.execPath,
+          ["--experimental-strip-types", "--no-warnings", witnessScript, ...args],
+          {
+            encoding: "utf8",
+          },
+        );
+      try {
+        await page.getByText("Local vault").click();
+        await page.locator("aside button[aria-pressed]", { hasText: "House operator" }).click();
+        const house = (await page.locator("aside details").first().innerText()).match(
+          /[0-9a-f]{64}/,
+        )[0];
+        await page.getByRole("button", { name: "Copy public log" }).click();
+        await page.getByText("Public log copied").waitFor();
+        writeFileSync(
+          join(dir, "log.json"),
+          await page.evaluate(() => navigator.clipboard.readText()),
+        );
+        const key = witness("init", "--house", house, "--dir", join(dir, "w"))
+          .stdout.trim()
+          .split("\n")
+          .at(-1);
+        const signed = witness("sign", join(dir, "log.json"), "--dir", join(dir, "w")).stdout;
+
+        await page.getByText("Check against a witness").click();
+        await page.getByLabel(/^Checkpoint/).fill(signed);
+        ok(
+          "a checkpoint without a trusted key proves nothing",
+          (await page.getByTestId("witness-status").innerText()).includes("Add the witness"),
+        );
+        await page.getByLabel(/^Witness public key/).fill(key);
+        const status = () => page.getByTestId("chain-status").innerText();
+        ok(
+          "the board accepts the outside witness",
+          (await status()).includes("WITNESSED TO 12"),
+          await status(),
+        );
+
+        await page.getByText("Desk — post, register").click();
+        await page.getByRole("button", { name: "Grant recognition" }).click();
+        ok(
+          "newer entries are shown as not witnessed yet",
+          (await page.getByTestId("witness-status").innerText()).includes("1 newer"),
+        );
+
+        await page.evaluate(() => {
+          const saved = JSON.parse(localStorage["openboard.v3"]);
+          saved.log = saved.log.slice(0, 10);
+          localStorage["openboard.v3"] = JSON.stringify(saved);
+        });
+        await page.reload({ waitUntil: "networkidle" });
+        const dispute = await page.getByTestId("witness-dispute").innerText();
+        ok(
+          "a cut saved log is caught after a refresh",
+          (await status()).includes("WITNESS DISAGREES") && dispute.includes("2 entries missing"),
+          dispute,
+        );
+        await page.screenshot({ path: `${shots}/witness.png`, fullPage: true });
+        await page.getByText("Desk — post, register").click();
+        await page.getByRole("button", { name: "Grant recognition" }).click();
+        ok(
+          "nothing can be added to a log its witness disputes",
+          (await reason(page)).includes("does not match its witness") &&
+            (await status()).includes("seq 10"),
+        );
+        await page.getByRole("tab", { name: "Recognized" }).click();
+        ok("picking a case clears the checkpoint", !(await status()).includes("WITNESS"));
+        ok("no errors in the witness journey", errors.length === 0, errors.join(" | "));
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
     }),
     guard("mobile", async () => {
       const { page, errors } = await open({
