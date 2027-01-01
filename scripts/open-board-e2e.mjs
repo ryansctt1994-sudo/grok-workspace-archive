@@ -170,8 +170,11 @@ const ok = (n, c, d = "") => results.push(`${c ? "PASS" : "FAIL"}  ${n}${d ? "  
       await page.getByText("Desk — post, register").click();
       await page.getByRole("button", { name: "Revoke Verifier North" }).click();
       const after = await page.getByTestId("task-card").innerText();
-      ok("a revoked verifier's vote shows as not counted", after.includes("not counted"));
-      await page.screenshot({ path: `${shots}/dropped.png`, fullPage: true });
+      ok(
+        "a locked-out verifier's vote still counts",
+        /revoked[\s\S]*FAIL · still counts/.test(after),
+      );
+      await page.screenshot({ path: `${shots}/locked-out.png`, fullPage: true });
     }),
     guard("reopen", async () => {
       const { page } = await open();
