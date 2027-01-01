@@ -1,9 +1,9 @@
 # Open Board mutation transcript
-Ran: 2027-01-01T21:08:28.011Z
+Ran: 2027-01-01T21:25:29.675Z
 Node: v22.24.0
 Live sources were not modified. Each row is a copied source with one change.
 
-CLEAN  exit=0,0  PASS
+CLEAN  exit=0,0,0,0,0  PASS
 
 M1  separation removal  exit=1  KILLED
 named test present in failure: yes
@@ -29,7 +29,7 @@ M6  dropped votes still count  exit=1  KILLED
 named test present in failure: yes
 reading: counting a dropped vote lets one remaining verifier settle the task alone.
 
-GUARD SWEEP  66 engine and 11 witness refusals, one deleted per run
+GUARD SWEEP  66 engine, 11 witness, 6 keyfile, 6 sync, 2 device refusals, one deleted per run
 KILLED    engine.ts:269  if (!wellFormed(entry)) return broken(seq, "malformed entry");
 KILLED    engine.ts:270  if (entry.seq !== seq) return broken(seq, "sequence gap");
 KILLED    engine.ts:271  if (entry.prev !== prev) return broken(seq, "prev link broken");
@@ -107,5 +107,19 @@ KILLED    witness.ts:94  if (log.length < checkpoint.size) { const missing = ent
 KILLED    witness.ts:101  if (log[checkpoint.size - 1]?.hash !== checkpoint.head) { return fail( "rewritten", `the first ${entries(checkpoint.size)} are not the ones the witness signed`, ); }
 KILLED    witness.ts:125  if (!chain.ok) { return { ok: false, reason: `the log is broken at seq ${chain.at}: ${chain.reason}` }; }
 KILLED    witness.ts:131  if (!check.ok) return { ok: false, reason: check.reason };
+KILLED    keyfile.ts:63  if (passphrase.length < PASSPHRASE_MIN) throw new Error("passphrase too short");
+KILLED    keyfile.ts:99  if (typeof value !== "object" || value === null) return null;
+KILLED    keyfile.ts:102  if (v !== KEYFILE_VERSION) return null;
+KILLED    keyfile.ts:103  if (!hex(publicKey, /^[0-9a-f]{64}$/) || !hex(sealed, /^([0-9a-f]{2})+$/)) return null;
+KILLED    keyfile.ts:104  if (!hex(salt, /^[0-9a-f]{32}$/) || !hex(iv, /^[0-9a-f]{24}$/)) return null;
+KILLED    keyfile.ts:106  if (rounds < ITERATIONS || rounds > ITERATIONS_MAX) return null;
+KILLED    sync.ts:46  if (!/^[0-9a-f]{64}$/.test(houseKey)) return refuse("that is not a house public key");
+KILLED    sync.ts:47  if (isDemoKey(houseKey)) return refuse("that is the demo house key, which anyone can sign with");
+KILLED    sync.ts:49  if (!chain.ok) return refuse(`the log is broken at seq ${chain.at}: ${chain.reason}`);
+KILLED    sync.ts:51  if (demo) return refuse(`${demo.name} uses a demo key, which anyone can sign with`);
+KILLED    sync.ts:55  if (current.length > 0 && shared === 0) return refuse("this is a different board");
+KILLED    sync.ts:60  if (shared === incoming.length) { return refuse( `this is an older copy: it has ${incoming.length} entries, yours has ${current.length}`, ); }
+KILLED    device.ts:28  if (key !== null && file === null) return null;
+KILLED    device.ts:29  if (!Array.isArray(log) || texts.some((text) => typeof text !== "string")) return null;
 
-RESULT: PASSED — named 6/6 killed, guards 77/77 killed, clean copy passes
+RESULT: PASSED — named 6/6 killed, guards 91/91 killed, clean copy passes
