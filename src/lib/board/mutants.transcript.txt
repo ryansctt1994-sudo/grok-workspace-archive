@@ -1,46 +1,100 @@
 # Open Board mutation transcript
-Ran: 2027-01-01T20:16:27.933Z
+Ran: 2027-01-01T20:50:19.313Z
 Node: v22.24.0
-Live engine.ts was not modified. Each row is a copied source with one guard deleted.
+Live engine.ts was not modified. Each row is a copied source with one change.
 
 CLEAN  exit=0  PASS
 
 M1  separation removal  exit=1  KILLED
 named test present in failure: yes
-      name: 'AssertionError'
-      expected: 'house operator cannot claim, author, or verify'
-      actual: 'verdict recorded'
-not ok 1 - open board
-      name: 'AssertionError'
-      expected: false
-      actual: true
-not ok 2 - mutants
+reading: deleting the three house guards lets the house verdict land. The suite rejects that.
 
 M2  double-settle removal  exit=1  KILLED
 named test present in failure: yes
-      name: 'AssertionError'
-      expected: 'already settled'
-      actual: 'absence is not a pass'
-      name: 'AssertionError'
-      expected: 'already settled'
-      actual: 'absence is not a pass'
-not ok 1 - open board
-      name: 'AssertionError'
+reading: deleting the three already-settled guards changes the refusal to the later status gate. The named assertion fails. A second payment was not observed.
 
 M3  absence-evidence removal  exit=1  KILLED
 named test present in failure: yes
-      name: 'AssertionError'
-      expected:
-      actual: 'manifest hash must be a SHA-256 hex digest'
-not ok 1 - open board
-      name: 'AssertionError'
-      expected: 'evidence manifest and raw-log hash required — absence is not a pass'
-      actual: 'manifest hash must be a SHA-256 hex digest'
-not ok 2 - mutants
+reading: deleting the empty-package guard changes the refusal to the digest-shape gate. The package is still not a pass. The named assertion fails.
 
-Reading, so a kill is not over-claimed:
-M1 — deleting the three house guards lets the house verdict land (actual: verdict recorded). The suite rejects that.
-M2 — deleting the three already-settled guards changes the refusal to the later status gate (actual: absence is not a pass). The named assertion fails. A second payment was not observed.
-M3 — deleting the empty-package guard changes the refusal to the digest-shape gate (actual: manifest hash must be a SHA-256 hex digest). The package is still not a pass. The named assertion fails.
+M4  ambiguous log encoding  exit=1  KILLED
+named test present in failure: yes
+reading: going back to the v1 key=value lines lets a settlement be erased from a copy while its hash still checks.
 
-RESULT: 3/3 killed, clean copy still passes
+M5  claim stays with a revoked worker  exit=1  KILLED
+named test present in failure: yes
+reading: without the release, the escrow stays locked behind a key that can no longer act.
+
+M6  dropped votes still count  exit=1  KILLED
+named test present in failure: yes
+reading: counting a dropped vote lets one remaining verifier settle the task alone.
+
+GUARD SWEEP  66 refusal guards, one deleted per run
+KILLED    engine.ts:269  if (!wellFormed(entry)) return broken(seq, "malformed entry");
+KILLED    engine.ts:270  if (entry.seq !== seq) return broken(seq, "sequence gap");
+KILLED    engine.ts:271  if (entry.prev !== prev) return broken(seq, "prev link broken");
+KILLED    engine.ts:272  if (entryHash(entry) !== entry.hash) return broken(seq, "hash mismatch");
+KILLED    engine.ts:277  if (!genesis || stableBody(entry.body) !== stableBody(genesisBody(publicKey))) { return broken(seq, "first entry is not a genesis"); }
+KILLED    engine.ts:280  if (!signatureHolds(entry, publicKey)) return broken(seq, "signature does not verify");
+KILLED    engine.ts:289  if (!publicKey) return broken(seq, "signed by an unknown key");
+KILLED    engine.ts:290  if (!signatureHolds(entry, publicKey)) return broken(seq, "signature does not verify");
+KILLED    engine.ts:294  if (!act) return broken(seq, "unknown kind of entry");
+KILLED    engine.ts:295  if (actorOf(act) !== entry.actorId) return broken(seq, "key does not match its id");
+KILLED    engine.ts:297  if (!ruling.ok) return broken(seq, `breaks a rule: ${ruling.reason}`);
+KILLED    engine.ts:298  if (stableBody(ruling.body) !== stableBody(entry.body)) { return broken(seq, "body is not what the rules produce"); }
+KILLED    engine.ts:424  if (log.length === 0) return broken(0, "log is empty");
+KILLED    engine.ts:426  if (houseKey !== undefined && principals[0]?.publicKey !== houseKey) { return broken(0, "not the expected house key"); }
+KILLED    engine.ts:472  if (!known(actorId)) return fail("unknown key");
+KILLED    engine.ts:473  if (revoked(actorId)) return fail("revoked key is locked out");
+KILLED    engine.ts:479  if (name.length < 2 || name.length > 32) return fail("name must be 2–32 characters");
+KILLED    engine.ts:480  if (!/^[A-Za-z0-9 .'-]+$/.test(name)) return fail("name uses letters, numbers, and spaces");
+KILLED    engine.ts:481  if (cmd.kind !== "human" && cmd.kind !== "agent") return fail("kind must be human or agent");
+KILLED    engine.ts:482  if ( known(actorId) || state.principals.some((item) => item.name.toLowerCase() === name.toLowerCase()) ) { return fail("that key is already registered"); }
+KILLED    engine.ts:495  if (actorId !== HOUSE_ID) return fail("only the house operator mints test credit");
+KILLED    engine.ts:496  if (!known(cmd.toId)) return fail("unknown key");
+KILLED    engine.ts:497  if (revoked(cmd.toId)) return fail("revoked key is locked out");
+KILLED    engine.ts:498  if (!Number.isInteger(cmd.amount) || cmd.amount < 1 || cmd.amount > 100) { return fail("mint must be 1–100 test credit"); }
+KILLED    engine.ts:508  if (actorId === HOUSE_ID) return fail("house operator cannot claim, author, or verify");
+KILLED    engine.ts:510  if (cmd.pinnedInput.length === 0) return fail("criteria required — pinned input is empty");
+KILLED    engine.ts:511  if (cmd.knownDefects.trim().length === 0) { return fail("known defects must be disclosed, even if none"); }
+KILLED    engine.ts:514  if (title.length < 3 || title.length > 80) return fail("title required");
+KILLED    engine.ts:515  if (cmd.pinnedInput.length > 200) return fail("pinned input exceeds sandbox cap");
+KILLED    engine.ts:516  if (cmd.knownDefects.trim().length > 240) return fail("known defects exceed sandbox cap");
+KILLED    engine.ts:517  if (!Number.isInteger(cmd.bounty) || cmd.bounty < 1 || cmd.bounty > 100) { return fail("bounty must be 1–100 test credit"); }
+KILLED    engine.ts:537  if (!task) return fail("no such task");
+KILLED    engine.ts:538  if (task.status !== "OPEN") return fail("escrow already locked");
+KILLED    engine.ts:539  if ((state.balances[actorId] ?? 0) < task.bounty) return fail("insufficient test credit to fund escrow");
+KILLED    engine.ts:548  if (actorId === HOUSE_ID) return fail("house operator cannot claim, author, or verify");
+KILLED    engine.ts:550  if (!task) return fail("no such task");
+KILLED    engine.ts:551  if (task.status === "PAID" || task.status === "REFUNDED") return fail("already settled");
+KILLED    engine.ts:552  if (task.status !== "FUNDED") { return fail( task.status === "OPEN" ? "escrow must be funded before claim" : "task is not open for claim", ); }
+KILLED    engine.ts:559  if (actorId === task.authorId) return fail("author cannot claim");
+KILLED    engine.ts:568  if (!task) return fail("no such task");
+KILLED    engine.ts:569  if (task.status === "PAID" || task.status === "REFUNDED") return fail("already settled");
+KILLED    engine.ts:570  if (actorId !== task.claimerId) return fail("not the claimant");
+KILLED    engine.ts:571  if (task.status !== "CLAIMED") return fail("task is not awaiting evidence");
+KILLED    engine.ts:572  if (cmd.transcript.trim().length === 0 || cmd.manifestHash.trim().length === 0) { return fail("evidence manifest and raw-log hash required — absence is not a pass"); }
+KILLED    engine.ts:575  if (cmd.transcript.length > 500) return fail("transcript exceeds sandbox cap");
+KILLED    engine.ts:576  if (!isSha256Hex(cmd.manifestHash)) return fail("manifest hash must be a SHA-256 hex digest");
+KILLED    engine.ts:589  if (actorId === HOUSE_ID) return fail("house operator cannot claim, author, or verify");
+KILLED    engine.ts:591  if (!task) return fail("no such task");
+KILLED    engine.ts:592  if (task.status === "PAID" || task.status === "REFUNDED") return fail("already settled");
+KILLED    engine.ts:593  if (task.status !== "SUBMITTED" && task.status !== "SPLIT") { return fail( cmd.vote === "PASS" ? "absence is not a pass" : "no evidence package on the record", ); }
+KILLED    engine.ts:598  if (actorId === task.authorId || actorId === task.claimerId) { return fail("verifier must not be author, worker, or operator"); }
+KILLED    engine.ts:601  if (actorId === task.funderId) return fail("verifier must not be the payer");
+KILLED    engine.ts:602  if (task.verdicts.some((item) => item.verifierId === actorId)) return fail("duplicate verifier");
+KILLED    engine.ts:604  if (cmd.vote !== "PASS" && cmd.vote !== "FAIL" && cmd.vote !== "INCONCLUSIVE") { return fail("vote must be pass, fail, or inconclusive"); }
+KILLED    engine.ts:609  if (mismatch) return fail(mismatch);
+KILLED    engine.ts:612  if (cmd.vote === "FAIL" && !mismatch && why.length < REASON_MIN) { return fail("evidence recomputes — a fail needs a written reason"); }
+KILLED    engine.ts:615  if (why.length > REASON_MAX) return fail("reason exceeds sandbox cap");
+KILLED    engine.ts:656  if (actorId !== HOUSE_ID && actorId !== cmd.targetId) { return fail("only the house operator or the key itself can revoke"); }
+KILLED    engine.ts:660  if (!target) return fail("unknown key");
+KILLED    engine.ts:661  if (target.kind === "house") return fail("house operator is labelled, not deleted, in this sandbox");
+KILLED    engine.ts:663  if (target.revoked) return fail("key already revoked");
+KILLED    engine.ts:685  if (cmd.secret.length < 16) return { ...fail("prototype secret too short"), actorId, secret: null };
+KILLED    engine.ts:691  if (!secret) return { ...fail("no local prototype key for this seat"), actorId, secret: null };
+KILLED    engine.ts:693  if (seat && seat.publicKey !== publicKeyOf(secret)) { return { ...fail("local key does not match this seat"), actorId, secret: null }; }
+KILLED    engine.ts:707  if (!state.chain.ok) return { ok: false, reason: brokenReason(state.chain.at) };
+KILLED    engine.ts:714  if (!state.chain.ok) { return { ok: false, reason: brokenReason(state.chain.at), log, state, storeSecret: null }; }
+
+RESULT: PASSED — named 6/6 killed, guards 66/66 killed, clean copy passes

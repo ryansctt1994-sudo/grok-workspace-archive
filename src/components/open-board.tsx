@@ -1,13 +1,16 @@
 import { useEffect, useState } from "react";
-import { STAGES, TRANSCRIPT, type Stage } from "@/lib/board/demo";
+import { HOUSE_PUBLIC_KEY, STAGES, TRANSCRIPT, type Stage } from "@/lib/board/demo";
 import {
   apply,
   confirmSeat,
   fold,
   HOUSE_ID,
   preview,
+  REASON_MAX,
+  REASON_MIN,
   roster,
   secretLeak,
+  tally,
   tamperCopy,
   verifyChain,
   type ApplyResult,
@@ -48,7 +51,8 @@ function recognitionOf(status: string | undefined): string {
       return "none";
   }
 }
-const STORAGE_KEY = "openboard.v1";
+// v3: entries are signed, so an older saved log would read as a broken chain.
+const STORAGE_KEY = "openboard.v3";
 const inputClass = "w-full border border-line bg-bg px-3 py-3 text-sm text-fg outline-none placeholder:text-muted";
 const btn =
   "inline-flex min-h-11 items-center justify-center border border-line bg-raised px-4 text-sm text-fg disabled:opacity-40";
@@ -149,6 +153,7 @@ function OpenBoard() {
 
   const stage = STAGES.find((item) => item.id === stageId) ?? opening;
   const state = fold(log);
+  const chain = verifyChain(log, HOUSE_PUBLIC_KEY);
   const task = state.tasks.find((item) => item.id === preferred) ?? state.tasks[state.tasks.length - 1] ?? null;
   const seat = state.principals.find((item) => item.id === seatId) ?? null;
   const leaks = secretLeak(log, Object.values(vault));
@@ -183,7 +188,7 @@ function OpenBoard() {
 
   function drillTamper() {
     const broken = verifyChain(tamperCopy(log));
-    const live = state.chain;
+    const live = chain;
     setTamperNote(
       !live.ok
         ? `Live log already broken at seq ${live.at}.`
@@ -193,8 +198,7 @@ function OpenBoard() {
     );
   }
 
-  const pass = task?.verdicts.filter((item) => item.vote === "PASS").length ?? 0;
-  const fail = task?.verdicts.filter((item) => item.vote === "FAIL").length ?? 0;
+  const { pass, fail } = task ? tally(task) : { pass: 0, fail: 0 };
   const recomputed = task ? sha256(task.pinnedInput) : "";
   const evidence =
     !task || !task.manifestHash ? "absent" : task.manifestHash === recomputed ? "replays" : "mismatch";
@@ -210,12 +214,18 @@ function OpenBoard() {
             </div>
             <p
               data-testid="chain-status"
-              className={`text-sm tabular-nums ${state.chain.ok ? "text-brass" : "text-oxide"}`}
+              className={`text-sm tabular-nums ${chain.ok ? "text-brass" : "text-oxide"}`}
             >
-              {state.chain.ok ? "CHAIN INTACT" : `CHAIN BREAK ${state.chain.at}`}
+              {chain.ok ? "CHAIN INTACT" : `CHAIN BREAK ${chain.at}`}
               <span className="text-muted"> · seq {log.length} · not money</span>
             </p>
           </div>
+          {chain.ok ? null : (
+            <p data-testid="chain-reason" className="text-sm text-oxide">
+              Seq {chain.at}: {chain.reason}. Nothing after it counts, and nothing can be added. Pick a case to reload a
+              good log.
+            </p>
+          )}
           <p className="max-w-3xl font-display text-lg italic leading-snug text-balance text-fg">
             Discover · Contribute · Demonstrate · Verify · Achieve.
           </p>
@@ -425,7 +435,7 @@ function OpenBoard() {
 
         <footer className="border-t border-line pt-4 text-sm text-pretty text-muted">
           Same-operator sandbox. Recognition is not money and cannot be redeemed. No custody, no witness quorum, no
-          network, no leaderboard. SHA-256 plus a local key stand-in — not a DID, not production. Switching a case
+          network, no leaderboard. Every act is signed with Ed25519 and replayed against the rules, but the demo keys ship with this page, so a signature here shows the mechanism, not who acted. Not a DID, not production. Switching a case
           reloads that log in this browser. The weight on a challenge is illustrative.
         </footer>
       </div>
@@ -464,11 +474,11 @@ function SeatVault({
   if (!seat) return null;
   return (
     <div className="pt-3">
-      <p className="text-xs text-muted">Public fingerprint</p>
-      <p className="mt-1 break-all text-sm">{seat.fingerprint}</p>
+      <p className="text-xs text-muted">Public key · Ed25519</p>
+      <p className="mt-1 break-all text-sm">{seat.publicKey}</p>
       {sig ? (
         <p className={`mt-2 text-sm ${sig.bad ? "text-oxide" : "text-muted"}`}>
-          Local key confirms {sig.ok} receipt{sig.ok === 1 ? "" : "s"}
+          Public key verifies {sig.ok} signed receipt{sig.ok === 1 ? "" : "s"}
           {sig.bad ? ` · ${sig.bad} fail` : ""}.
         </p>
       ) : (
@@ -518,21 +528,27 @@ function TaskCard({ task, state, recomputed }: { task: Task; state: BoardState; 
       ) : null}
       <h3 className="mt-4 text-xs tracking-wide text-muted">DENOMINATOR</h3>
       {rows.length === 0 ? (
-        <p className="mt-2 text-sm text-muted">No verifier outside the author, the claimant, and the house.</p>
+        <p className="mt-2 text-sm text-muted">No verifier outside the author, the payer, the claimant, and the house.</p>
       ) : (
         <ul>
           {rows.map((item) => (
             <li key={item.id} className="flex items-center justify-between gap-3 border-t border-line py-2 text-sm">
-              <span className="min-w-0 truncate">
+              <span className="min-w-0">
                 {item.name}
                 {item.revoked ? " · revoked" : ""}
+                {item.reason ? <span className="block text-pretty text-muted">{item.reason}</span> : null}
               </span>
               <span
                 className={
-                  item.vote === "PASS" ? "text-brass" : item.vote === "FAIL" ? "text-oxide" : "text-muted"
+                  item.dropped || item.vote === "NOT_RUN" || item.vote === "INCONCLUSIVE"
+                    ? "text-muted"
+                    : item.vote === "PASS"
+                      ? "text-brass"
+                      : "text-oxide"
                 }
               >
                 {item.vote}
+                {item.dropped ? " · not counted" : ""}
               </span>
             </li>
           ))}
@@ -586,7 +602,7 @@ function ActPanel({
     if (preview(log, fund, vault).ok) ideas.push({ label: `Reserve ${task.bounty} until verification`, cmd: fund });
     const claim: Command = { type: "CLAIM", actorId: seat.id, taskId: task.id };
     if (preview(log, claim, vault).ok) ideas.push({ label: "Claim the task", cmd: claim });
-    const choices = ["PASS", "FAIL", "INCONCLUSIVE"] as const;
+    const choices = ["PASS", "INCONCLUSIVE"] as const;
     for (const vote of choices) {
       const cmd: Command = { type: "VERDICT", actorId: seat.id, taskId: task.id, vote };
       if (preview(log, cmd, vault).ok) {
@@ -598,6 +614,11 @@ function ActPanel({
     }
   }
   const shown = ideas.filter((item) => !(fresh && stage.try && sameAct(item.cmd, stage.try.command)));
+  const sampleFail: Command | null =
+    seat && task
+      ? { type: "VERDICT", actorId: seat.id, taskId: task.id, vote: "FAIL", reason: "x".repeat(REASON_MIN) }
+      : null;
+  const showFail = sampleFail !== null && preview(log, sampleFail, vault).ok;
   const showSubmit = Boolean(seat && task && task.status === "CLAIMED" && task.claimerId === seat.id && !seat.revoked);
 
   return (
@@ -611,6 +632,7 @@ function ActPanel({
           {item.label}
         </button>
       ))}
+      {showFail && seat && task ? <FailForm actorId={seat.id} task={task} onApply={onApply} /> : null}
       {showSubmit && seat && task ? <SubmitForm actorId={seat.id} task={task} onApply={onApply} /> : null}
       <details className="border-t border-line pt-3">
         <summary className="min-h-11 cursor-pointer text-sm text-fg">Desk — post, register, grant, revoke</summary>
@@ -698,6 +720,40 @@ function Forced({
         </button>
       </div>
     </div>
+  );
+}
+
+function FailForm({
+  actorId,
+  task,
+  onApply,
+}: {
+  actorId: string;
+  task: Task;
+  onApply: (cmd: Command) => ApplyResult;
+}) {
+  const [reason, setReason] = useState("");
+  return (
+    <form
+      className="flex flex-col gap-3 border-t border-line pt-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onApply({ type: "VERDICT", actorId, taskId: task.id, vote: "FAIL", reason });
+      }}
+    >
+      <label className="grid gap-1 text-xs text-muted">
+        Reason for a fail — required when the digest matches, at least {REASON_MIN} characters, public
+        <textarea
+          className={`${inputClass} min-h-20`}
+          maxLength={REASON_MAX}
+          value={reason}
+          onChange={(event) => setReason(event.target.value)}
+        />
+      </label>
+      <button type="submit" className={btn}>
+        Vote FAIL
+      </button>
+    </form>
   );
 }
 
@@ -872,7 +928,7 @@ function RevokeForm({
   if (targets.length === 0) return null;
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-xs text-muted">Revocation is a log entry. The next act by that key locks out.</p>
+      <p className="text-xs text-muted">Revocation is a log entry. That key locks out, its open claim goes back to others, and its votes on unsettled tasks stop counting.</p>
       {targets.map((item) => (
         <button
           key={item.id}
@@ -921,8 +977,8 @@ function LogRow({
               </div>
             ))}
           <div>
-            <dt className="text-xs text-muted">mac</dt>
-            <dd className="break-all text-sm">{short(entry.mac)}</dd>
+            <dt className="text-xs text-muted">signature</dt>
+            <dd className="break-all text-sm">{entry.sig ? short(entry.sig) : "none — no registered key"}</dd>
           </div>
         </dl>
       ) : null}

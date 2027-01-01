@@ -9,8 +9,11 @@ import {
   type Vault,
 } from "./engine.ts";
 import { sha256 } from "./sha256.ts";
+import { publicKeyOf } from "./sign.ts";
 
 const HOUSE_KEY = "proto-v0-house-key-not-for-production";
+/** The one house key this sandbox accepts a log from. */
+export const HOUSE_PUBLIC_KEY = publicKeyOf(HOUSE_KEY);
 
 export const SECRETS = {
   author: "proto-v0-author-key-not-for-production",
@@ -29,17 +32,18 @@ export const NAMES = {
 };
 
 export const IDS = {
-  author: principalId(NAMES.author, SECRETS.author),
-  worker: principalId(NAMES.worker, SECRETS.worker),
-  north: principalId(NAMES.north, SECRETS.north),
-  south: principalId(NAMES.south, SECRETS.south),
-  east: principalId(NAMES.east, SECRETS.east),
+  author: principalId(publicKeyOf(SECRETS.author)),
+  worker: principalId(publicKeyOf(SECRETS.worker)),
+  north: principalId(publicKeyOf(SECRETS.north)),
+  south: principalId(publicKeyOf(SECRETS.south)),
+  east: principalId(publicKeyOf(SECRETS.east)),
 };
 
 export const PIN = "ferry-ledger|v0|one-sequence-space";
 export const DEFECTS = "A trailing newline is a different input and is excluded from credit.";
 export const TITLE = "Pin and recompute one digest";
 export const TRANSCRIPT = "Seat recomputed SHA-256 over the pinned bytes. No substitution. No trailing newline.";
+export const FAIL_REASON = "The transcript does not say which tool produced the digest.";
 
 function population(): Command[] {
   return [
@@ -77,7 +81,8 @@ function submit(manifestHash: string): Command {
 }
 
 function vote(actorId: string, choice: "PASS" | "FAIL"): Command {
-  return { type: "VERDICT", actorId, taskId: TASK, vote: choice };
+  const reason = choice === "FAIL" ? FAIL_REASON : undefined;
+  return { type: "VERDICT", actorId, taskId: TASK, vote: choice, reason };
 }
 
 export function run(cmds: Command[]): { log: LogEntry[]; vault: Vault } {
@@ -229,7 +234,7 @@ export function buildStages(): Stage[] {
     stage(
       "refund",
       "Returned",
-      "Two fails returned the reservation once. The demonstration did not hold, and that result stays in the log.",
+      "Two fails, each with a written reason, returned the reservation once. The demonstration did not hold, and that result stays in the log.",
       refunded,
       IDS.north,
       { label: "Attempt another recognition", command: vote(IDS.north, "PASS"), expect: "already settled" },
