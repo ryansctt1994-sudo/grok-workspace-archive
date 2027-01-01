@@ -91,12 +91,13 @@ const mutants = [
   },
   {
     id: "M6",
-    name: "dropped votes still count",
-    test: "M6 a revoked verifier's unsettled vote does not count",
-    needle: "item.vote === vote && !item.dropped",
-    replacement: "item.vote === vote",
+    name: "lockout cancels votes",
+    test: "M6 a vote stands after its verifier is locked out",
+    needle: "if (principal) principal.revoked = true;\n",
+    replacement:
+      "if (principal) principal.revoked = true;\n    for (const item of tasks) {\n      if (item.settlementSeq === null) item.verdicts = item.verdicts.filter((v) => v.verifierId !== body.targetId);\n    }\n",
     count: 1,
-    reading: "counting a dropped vote lets one remaining verifier settle the task alone.",
+    reading: "cancelling a cast vote lets the house undo a verdict it does not like.",
   },
 ];
 

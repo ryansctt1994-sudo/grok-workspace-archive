@@ -217,7 +217,7 @@ export function TaskCard({
               </span>
               <span
                 className={
-                  item.dropped || item.vote === "NOT_RUN" || item.vote === "INCONCLUSIVE"
+                  item.vote === "NOT_RUN" || item.vote === "INCONCLUSIVE"
                     ? "text-muted"
                     : item.vote === "PASS"
                       ? "text-brass"
@@ -225,7 +225,7 @@ export function TaskCard({
                 }
               >
                 {item.vote}
-                {item.dropped ? " · not counted" : ""}
+                {item.revoked && item.vote !== "NOT_RUN" ? " · still counts" : ""}
               </span>
             </li>
           ))}
@@ -685,8 +685,8 @@ function RevokeForm({
   return (
     <div className="flex flex-col gap-2">
       <p className="text-xs text-muted">
-        Revocation is a log entry. That key locks out, its open claim goes back to others, and its
-        votes on unsettled tasks stop counting.
+        Revocation is a log entry. That key locks out and its open claim goes back to others. Votes
+        it has already cast still count.
       </p>
       {targets.map((item) => (
         <button

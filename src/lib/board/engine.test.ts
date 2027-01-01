@@ -17,6 +17,7 @@ import {
   tamperCopy,
   verifyChain,
   roster,
+  tally,
   HOUSE_ID,
   type Command,
   type LogEntry,
@@ -427,27 +428,42 @@ describe("revocation", () => {
     assert.equal(task.claimerId, IDS.worker);
   });
 
-  it("M6 a revoked verifier's unsettled vote does not count", () => {
-    const one = play(stage("duplicate"), [revoke(IDS.north), pass(IDS.south)]);
-    const task = fold(one.log).tasks[0]!;
-    assert.equal(task.status, "SUBMITTED");
-    assert.equal(task.escrow, 20);
-    assert.equal(task.verdicts[0]!.dropped, true);
-    const two = play(one, [{ type: "REGISTER", name: NAMES.east, kind: "human", secret: SECRETS.east }]);
-    const settled = play({ log: two.log, vault: { ...two.vault, [IDS.east]: SECRETS.east } }, [pass(IDS.east)]);
-    assert.equal(fold(settled.log).tasks[0]!.status, "PAID");
-    assert.equal(fold(settled.log).balances[IDS.worker], 20);
+  it("M6 a vote stands after its verifier is locked out", () => {
+    const locked = play(stage("duplicate"), [revoke(IDS.north)]);
+    const open = fold(locked.log).tasks[0]!;
+    assert.equal(open.status, "SUBMITTED");
+    assert.deepEqual(tally(open), { pass: 1, fail: 0, inconclusive: 0 });
+    const row = roster(open, fold(locked.log).principals).find((item) => item.id === IDS.north)!;
+    assert.deepEqual([row.revoked, row.vote], [true, "PASS"]);
+    const settled = fold(play(locked, [pass(IDS.south)]).log);
+    assert.equal(settled.tasks[0]!.status, "PAID");
+    assert.equal(settled.balances[IDS.worker], 20);
   });
 
-  it("turns a split back into an open question when one side is revoked", () => {
-    const task = fold(play(stage("split"), [revoke(IDS.south)]).log).tasks[0]!;
-    assert.equal(task.status, "SUBMITTED");
+  it("keeps a split a split, whichever side is locked out", () => {
+    for (const id of [IDS.north, IDS.south]) {
+      const task = fold(play(stage("split"), [revoke(id)]).log).tasks[0]!;
+      assert.equal(task.status, "SPLIT");
+      assert.deepEqual(tally(task), { pass: 1, fail: 1, inconclusive: 0 });
+    }
+  });
+
+  it("keeps the vote of a verifier who locks their own key", () => {
+    const own: Command = { type: "REVOKE", actorId: IDS.north, targetId: IDS.north };
+    const settled = play(stage("duplicate"), [own, pass(IDS.south)]);
+    assert.equal(fold(settled.log).tasks[0]!.status, "PAID");
+  });
+
+  it("gives a locked-out verifier no further vote", () => {
+    const locked = play(stage("duplicate"), [revoke(IDS.south)]);
+    const result = apply(locked.log, pass(IDS.south), locked.vault);
+    assert.equal(result.reason, "revoked key is locked out");
+    assert.deepEqual(tally(result.state.tasks[0]!), { pass: 1, fail: 0, inconclusive: 0 });
   });
 
   it("does not reopen a settled task", () => {
     const state = fold(play(stage("settled"), [revoke(IDS.north), revoke(IDS.worker)]).log);
     assert.equal(state.tasks[0]!.status, "PAID");
-    assert.equal(state.tasks[0]!.verdicts.some((item) => item.dropped), false);
     assert.equal(state.balances[IDS.worker], 20);
   });
 });

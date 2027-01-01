@@ -41,8 +41,6 @@ export type Verdict = {
   vote: Vote;
   seq: number;
   reason: string | null;
-  /** True once the verifier is revoked before settlement: kept on record, not counted. */
-  dropped: boolean;
 };
 
 export type Task = {
@@ -302,12 +300,9 @@ function auditEntry(state: BoardState, entry: LogEntry, seq: number, prev: strin
 }
 
 export function tally(task: Task): { pass: number; fail: number; inconclusive: number } {
-  const count = (vote: Vote) =>
-    task.verdicts.filter((item) => item.vote === vote && !item.dropped).length;
+  const count = (vote: Vote) => task.verdicts.filter((item) => item.vote === vote).length;
   return { pass: count("PASS"), fail: count("FAIL"), inconclusive: count("INCONCLUSIVE") };
 }
-
-const isSettled = (task: Task) => task.status === "PAID" || task.status === "REFUNDED";
 
 /** Apply one audited entry to the running state. */
 function advance(state: BoardState, entry: LogEntry): void {
@@ -371,7 +366,6 @@ function advance(state: BoardState, entry: LogEntry): void {
       vote: body.vote as Vote,
       seq: entry.seq,
       reason: body.reason === undefined ? null : String(body.reason),
-      dropped: false,
     });
     if (body.settlement === "PAID" || body.settlement === "REFUNDED") {
       credit(String(body.toId), task.escrow);
@@ -379,28 +373,21 @@ function advance(state: BoardState, entry: LogEntry): void {
       task.status = body.settlement;
       task.settlementSeq = entry.seq;
     } else {
-      task.status = openStatus(task);
+      const { pass, fail } = tally(task);
+      task.status = pass >= 1 && fail >= 1 ? "SPLIT" : "SUBMITTED";
     }
   } else if (entry.kind === "REVOKE") {
     const principal = principals.find((item) => item.id === body.targetId);
     if (principal) principal.revoked = true;
+    // Votes already cast stand: otherwise the house could sway a result by
+    // locking out a verifier after seeing how they voted.
     for (const item of tasks) {
-      if (isSettled(item)) continue;
       if (item.status === "CLAIMED" && item.claimerId === body.targetId) {
         item.claimerId = null;
         item.status = "FUNDED";
       }
-      for (const verdict of item.verdicts) {
-        if (verdict.verifierId === body.targetId) verdict.dropped = true;
-      }
-      if (item.status === "SPLIT") item.status = openStatus(item);
     }
   }
-}
-
-function openStatus(task: Task): TaskStatus {
-  const { pass, fail } = tally(task);
-  return pass >= 1 && fail >= 1 ? "SPLIT" : "SUBMITTED";
 }
 
 /** State from the entries that check out. It stops at the first break. */
@@ -663,7 +650,8 @@ function judge(state: BoardState, seq: number, cmd: Act): Decision {
       if (target.revoked) return fail("key already revoked");
       return {
         ok: true,
-        reason: "key revoked — later acts lock out, open claims and unsettled votes are released",
+        reason:
+          "key revoked — later acts lock out, open claims are released, votes already cast stand",
         body: { targetId: target.id },
       };
     }
@@ -770,7 +758,6 @@ export function roster(
   name: string;
   revoked: boolean;
   vote: Vote | "NOT_RUN";
-  dropped: boolean;
   reason: string | null;
 }[] {
   return principals
@@ -788,7 +775,6 @@ export function roster(
         name: item.name,
         revoked: item.revoked,
         vote: verdict?.vote ?? "NOT_RUN",
-        dropped: verdict?.dropped ?? false,
         reason: verdict?.reason ?? null,
       };
     });
