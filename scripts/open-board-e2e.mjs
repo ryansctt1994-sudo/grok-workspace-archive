@@ -79,9 +79,9 @@ const ok = (n, c, d = "") => results.push(`${c ? "PASS" : "FAIL"}  ${n}${d ? "  
         after.replace(/\n/g, " "),
       );
       await page.evaluate(() => {
-        const s = JSON.parse(localStorage["openboard.v3"]);
+        const s = JSON.parse(localStorage["openboard.v4"]);
         s.log[5].body.amount = 99;
-        localStorage["openboard.v3"] = JSON.stringify(s);
+        localStorage["openboard.v4"] = JSON.stringify(s);
       });
       await page.reload({ waitUntil: "networkidle" });
       const broke = await page.getByTestId("chain-status").innerText();
@@ -249,9 +249,9 @@ const ok = (n, c, d = "") => results.push(`${c ? "PASS" : "FAIL"}  ${n}${d ? "  
         );
 
         await page.evaluate(() => {
-          const saved = JSON.parse(localStorage["openboard.v3"]);
+          const saved = JSON.parse(localStorage["openboard.v4"]);
           saved.log = saved.log.slice(0, 10);
-          localStorage["openboard.v3"] = JSON.stringify(saved);
+          localStorage["openboard.v4"] = JSON.stringify(saved);
         });
         await page.reload({ waitUntil: "networkidle" });
         const dispute = await page.getByTestId("witness-dispute").innerText();

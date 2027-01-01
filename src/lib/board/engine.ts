@@ -174,13 +174,13 @@ function genesisBody(publicKey: string): EntryBody {
     name: "House operator",
     kind: "house",
     publicKey,
-    note: "same-operator sandbox — house is labelled house",
+    note: "house operator — labelled as house, cannot author, claim, or verify",
   };
 }
 
-export function genesisEntry(houseSecret: string): LogEntry {
+export function genesisEntry(houseSecret: string, at = "2027-01-01T00:00:00.000Z"): LogEntry {
   const body = genesisBody(publicKeyOf(houseSecret));
-  return seal([], "GENESIS", HOUSE_ID, body, houseSecret, "2027-01-01T00:00:00.000Z");
+  return seal([], "GENESIS", HOUSE_ID, body, houseSecret, at);
 }
 
 const checkedSignatures = new Map<string, boolean>();

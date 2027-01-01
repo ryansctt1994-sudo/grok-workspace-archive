@@ -6,7 +6,7 @@ The board's own check cannot see entries cut off the end of the log: whatever is
 
 ## Set up, once
 
-You need Node 22.18 or newer, and the board's house public key. The operator finds it on the board under _Local vault_, with _House operator_ selected.
+You need Node 22.18 or newer, and the board's house public key. On the [live board](LIVE.md), it is under _Pass the log on_. Do not witness a demo log for real use: its house key is public, so anyone can sign as the house.
 
 ```sh
 git clone https://github.com/ryansctt1994-sudo/grok-workspace-archive.git

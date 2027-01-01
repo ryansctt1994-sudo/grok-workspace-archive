@@ -24,6 +24,7 @@ import {
   renderInstallPageHtml,
   renderWebManifest,
 } from "../../scripts/grok-pwa-shared.mjs";
+import { isKeyPage } from "../../scripts/key-page.mjs";
 
 interface GrokPwaEvent {
   url: URL;
@@ -96,7 +97,8 @@ export default async function grokPwaMiddleware(
     });
   }
 
-  if (!isDocumentPath(path)) return next();
+  // The key page loads no outside scripts; server/middleware/key-page.ts serves it.
+  if (!isDocumentPath(path) || isKeyPage(path)) return next();
 
   const result = await next();
   if (
