@@ -1,0 +1,14 @@
+# installed packages
+node_modules/
+.node_modules.lock
+
+# build output and local caches
+.vercel/
+.tanstack/
+*.log
+
+# secrets
+.env
+.env.*
+*.pem
+*.key

@@ -1,0 +1,46 @@
+# Open Board mutation transcript
+Ran: 2027-01-01T20:16:27.933Z
+Node: v22.24.0
+Live engine.ts was not modified. Each row is a copied source with one guard deleted.
+
+CLEAN  exit=0  PASS
+
+M1  separation removal  exit=1  KILLED
+named test present in failure: yes
+      name: 'AssertionError'
+      expected: 'house operator cannot claim, author, or verify'
+      actual: 'verdict recorded'
+not ok 1 - open board
+      name: 'AssertionError'
+      expected: false
+      actual: true
+not ok 2 - mutants
+
+M2  double-settle removal  exit=1  KILLED
+named test present in failure: yes
+      name: 'AssertionError'
+      expected: 'already settled'
+      actual: 'absence is not a pass'
+      name: 'AssertionError'
+      expected: 'already settled'
+      actual: 'absence is not a pass'
+not ok 1 - open board
+      name: 'AssertionError'
+
+M3  absence-evidence removal  exit=1  KILLED
+named test present in failure: yes
+      name: 'AssertionError'
+      expected:
+      actual: 'manifest hash must be a SHA-256 hex digest'
+not ok 1 - open board
+      name: 'AssertionError'
+      expected: 'evidence manifest and raw-log hash required — absence is not a pass'
+      actual: 'manifest hash must be a SHA-256 hex digest'
+not ok 2 - mutants
+
+Reading, so a kill is not over-claimed:
+M1 — deleting the three house guards lets the house verdict land (actual: verdict recorded). The suite rejects that.
+M2 — deleting the three already-settled guards changes the refusal to the later status gate (actual: absence is not a pass). The named assertion fails. A second payment was not observed.
+M3 — deleting the empty-package guard changes the refusal to the digest-shape gate (actual: manifest hash must be a SHA-256 hex digest). The package is still not a pass. The named assertion fails.
+
+RESULT: 3/3 killed, clean copy still passes

@@ -1,0 +1,36 @@
+{
+  "url": "http://127.0.0.1:8080/",
+  "viewports": {
+    "desktop": {
+      "width": 1280,
+      "height": 800,
+      "status": 200,
+      "title": "Open Board",
+      "hasCanvas": false,
+      "bodyTextLen": 2389,
+      "bodyTextHash": "12d5a1b2428439fe60bdaadfcc348953ba23489503bf27df0de3977ffd7f5494",
+      "bodyTextPrefix": "CANDIDATE · UNRATIFIED Open Board CHAIN INTACT · seq 12 · test c",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/app-builder-preview.png"
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844,
+      "status": 200,
+      "title": "Open Board",
+      "hasCanvas": false,
+      "bodyTextLen": 2391,
+      "bodyTextHash": "1cf28199b65cd499e3d0ddce05e1ee9fac3d32f4207548a8dd19db922bbc2dc8",
+      "bodyTextPrefix": "CANDIDATE · UNRATIFIED Open Board CHAIN INTACT · seq 12 · test c",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/app-builder-preview-mobile.png"
+    }
+  },
+  "brandWarnings": [],
+  "authWarnings": [],
+  "verdictFile": "/workspace/screenshots/app-builder-preview.json"
+}
